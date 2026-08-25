@@ -292,7 +292,7 @@ def step_3_grading(results: List[Dict], job_config: Dict = None) -> Tuple[List[D
                 {"role": "system", "content": "Output a valid JSON object with dimension scores. No markdown, no code fences."},
                 {"role": "user", "content": grading_prompt},
             ],
-            max_tokens=max_tok, temperature=temp, timeout=timeout,
+            max_tokens=max_tok, temperature=temp, timeout=timeout, enable_thinking=False,
         )
         if not response:
             item["score"] = 0
