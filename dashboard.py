@@ -98,7 +98,7 @@ selected_model = st.sidebar.selectbox("🎯 Context: Select Model", available_mo
 
 page = st.sidebar.radio(
     "Go to",
-    ["Overview", "Job Detail", "Dimension Analysis", "Autonomy Analysis", "Sycophancy Analysis"],
+    ["Overview", "Job Detail", "Dimension Analysis", "Sycophancy Analysis"],
     index=0,
 )
 st.sidebar.markdown("---")
