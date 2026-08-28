@@ -12,7 +12,6 @@ import streamlit as st
 import plotly.graph_objects as go
 import plotly.express as px
 import pandas as pd
-import matplotlib.pyplot as plt
 
 # ── Page config ────────────────────────────────────────────────────────────────
 st.set_page_config(
@@ -21,44 +20,56 @@ st.set_page_config(
     layout="wide",
 )
 
-DIMENSIONS = ["Correctness", "Completeness", "Best Practices", "Domain Accuracy", "Clarity", "Autonomy"]
+ALL_DIMENSIONS = ["Correctness", "Completeness", "Best Practices", "Domain Accuracy", "Clarity", "Autonomy"]
+CORE_DIMENSIONS = ["Correctness", "Completeness", "Best Practices", "Domain Accuracy", "Clarity"]
 
 # ── Data loading ───────────────────────────────────────────────────────────────
 @st.cache_data
 def load_all_results():
     raw_data = {}
     rows = []
-    
-    # Scan all directories that look like results*
-    for fpath in glob.glob("results*/*_results_auto.json"):
-        dir_name = os.path.basename(os.path.dirname(fpath))
-        model_name = dir_name.replace("results_", "")
-        if model_name == "results": model_name = "default"
-        
-        try:
-            d = json.load(open(fpath, encoding="utf-8"))
-            m = d.get("meta", {})
-            score = m.get("exposure_score", {})
-            overall = score.get("overall", 0) if isinstance(score, dict) else 0
-            job_title = m.get("job_title", "Unknown")
-            
-            if overall and overall > 0:
-                raw_data[(model_name, job_title)] = d
-                
+
+    # Use script location as base so it works regardless of CWD
+    base = os.path.dirname(os.path.abspath(__file__))
+
+    # Map of directory name → friendly model label
+    DIR_LABELS = {
+        "results":         "Qwen 35B",
+        "results_1.5b_v2": "Qwen 1.5B",
+        "results_gemma3_4b": "Gemma 3 4B",
+        "results_7b":      "Qwen 7B",
+    }
+
+    for dir_name, model_label in DIR_LABELS.items():
+        pattern = os.path.join(base, dir_name, "*_results_auto.json")
+        for fpath in glob.glob(pattern):
+            try:
+                with open(fpath, encoding="utf-8") as f:
+                    d = json.load(f)
+                m = d.get("meta", {})
+                score = m.get("exposure_score", {})
+                overall = score.get("overall", 0) if isinstance(score, dict) else 0
+                job_title = m.get("job_title", "Unknown")
+
+                if not overall or overall <= 0:
+                    continue
+
+                raw_data[(model_label, job_title)] = d
+
                 dims = score.get("dimensions", {}) if isinstance(score, dict) else {}
                 row = {
-                    "Model": model_name,
+                    "Model": model_label,
                     "Job Title": job_title,
                     "Overall Score": overall,
                     "Evaluated Tasks": m.get("evaluated_tasks", 0),
                     "Total O*NET Tasks": m.get("total_onet_tasks", 0),
                 }
-                for dim in DIMENSIONS:
+                for dim in ALL_DIMENSIONS:
                     row[dim] = dims.get(dim, None)
                 rows.append(row)
-        except Exception:
-            continue
-            
+            except Exception:
+                continue
+
     df = pd.DataFrame(rows)
     if not df.empty:
         df = df.sort_values(["Model", "Overall Score"], ascending=[True, False]).reset_index(drop=True)
@@ -71,10 +82,18 @@ if all_df.empty:
     st.error("No results found. Run the pipeline first to generate data.")
     st.stop()
 
+# ── Helper: get available dimensions for a model (skip all-null columns) ───────
+def get_available_dims(df_subset):
+    available = []
+    for dim in ALL_DIMENSIONS:
+        if dim in df_subset.columns and df_subset[dim].notna().any():
+            available.append(dim)
+    return available
+
 # ── Sidebar navigation ─────────────────────────────────────────────────────────
 st.sidebar.title("Navigation")
 
-available_models = all_df["Model"].unique().tolist()
+available_models = sorted(all_df["Model"].unique().tolist())
 selected_model = st.sidebar.selectbox("🎯 Context: Select Model", available_models)
 
 page = st.sidebar.radio(
@@ -84,13 +103,15 @@ page = st.sidebar.radio(
 )
 st.sidebar.markdown("---")
 
-# Filtered DF for the first 3 pages
+# Filtered DF for single-model pages
 model_df = all_df[all_df["Model"] == selected_model].copy()
 model_df.insert(0, "Rank", range(1, len(model_df) + 1))
+model_dims = get_available_dims(model_df)
 
 st.sidebar.metric(f"Jobs Evaluated ({selected_model})", len(model_df))
 st.sidebar.metric(f"Avg Exposure ({selected_model})", f"{model_df['Overall Score'].mean():.2f} / 5")
-
+if "Autonomy" not in model_dims:
+    st.sidebar.info("ℹ️ Autonomy not scored for this model (5-dim rubric).")
 
 # ══════════════════════════════════════════════════════════════════════════════
 # PAGE 1 — OVERVIEW
@@ -107,7 +128,7 @@ if page == "Overview":
 
     st.markdown("---")
     st.subheader("Occupation Exposure Score Ranking")
-    
+
     top_n = st.slider("Show top / bottom N jobs", min_value=5, max_value=max(10, len(model_df)), value=min(30, len(model_df)), step=5)
     view = st.radio("View", ["Top (most exposed)", "Bottom (least exposed)", "All"], horizontal=True)
 
@@ -129,8 +150,10 @@ if page == "Overview":
     st.plotly_chart(fig_bar, use_container_width=True)
 
     st.markdown("---")
-    st.subheader("Dimension Score Heatmap (Top 30)")
-    heat_df = model_df.head(30).set_index("Job Title")[DIMENSIONS].fillna(0)
+    st.subheader(f"Dimension Score Heatmap (Top 30) — {len(model_dims)} dimensions")
+    if "Autonomy" not in model_dims:
+        st.caption("ℹ️ Autonomy dimension not available for this model — showing 5 core dimensions.")
+    heat_df = model_df.head(30).set_index("Job Title")[model_dims].fillna(0)
     fig_heat = px.imshow(heat_df, color_continuous_scale="RdYlGn", zmin=1, zmax=5, aspect="auto", height=650)
     st.plotly_chart(fig_heat, use_container_width=True)
 
@@ -173,7 +196,7 @@ elif page == "Job Detail":
 
                 with col_radar:
                     st.subheader("Radar Profile")
-                    dim_keys = [dim for dim in DIMENSIONS if dim in dims]
+                    dim_keys = [dim for dim in ALL_DIMENSIONS if dim in dims]
                     values = [dims[dim] for dim in dim_keys]
                     fig_r = go.Figure(go.Scatterpolar(r=values+[values[0]], theta=dim_keys+[dim_keys[0]], fill="toself", fillcolor="rgba(76,120,168,0.3)", line=dict(color="#4C78A8", width=2)))
                     fig_r.update_layout(polar=dict(radialaxis=dict(visible=True, range=[0, 5])), showlegend=False, height=360)
@@ -187,8 +210,10 @@ elif page == "Dimension Analysis":
     st.title(f"Dimension Analysis — {selected_model}")
     st.markdown("---")
 
-    st.subheader("Score Distribution per Dimension (Box Plot)")
-    box_rows = [{"Dimension": dim, "Score": val} for dim in DIMENSIONS for val in model_df[dim].dropna()]
+    st.subheader(f"Score Distribution per Dimension (Box Plot) — {len(model_dims)} dimensions")
+    if "Autonomy" not in model_dims:
+        st.caption("ℹ️ Autonomy dimension not available for this model.")
+    box_rows = [{"Dimension": dim, "Score": val} for dim in model_dims for val in model_df[dim].dropna()]
     box_df = pd.DataFrame(box_rows)
     fig_box = px.box(box_df, x="Dimension", y="Score", color="Dimension", points="all", range_y=[0, 5.5], height=420)
     fig_box.update_layout(showlegend=False)
@@ -201,38 +226,67 @@ elif page == "Dimension Analysis":
 elif page == "Multi-Model Comparison":
     st.title("Multi-Model Comparison")
     st.markdown("Compare how different models perform on the same occupation.")
-    
-    all_jobs = all_df["Job Title"].unique().tolist()
-    compare_job = st.selectbox("Select Occupation to Compare", all_jobs)
-    
+
+    # Only show jobs that have been evaluated by at least 2 models
+    job_counts = all_df.groupby("Job Title")["Model"].nunique()
+    multi_jobs = job_counts[job_counts >= 2].index.tolist()
+    single_jobs = job_counts[job_counts < 2].index.tolist()
+
+    if not multi_jobs:
+        st.warning("No occupations have been evaluated by multiple models yet.")
+        st.stop()
+
+    compare_job = st.selectbox(
+        f"Select Occupation to Compare ({len(multi_jobs)} occupations with ≥2 models)",
+        sorted(multi_jobs)
+    )
+
+    if single_jobs:
+        with st.expander(f"ℹ️ {len(single_jobs)} occupations only evaluated by one model (excluded from comparison)"):
+            st.write(", ".join(sorted(single_jobs)))
+
     job_df = all_df[all_df["Job Title"] == compare_job].copy()
-    
-    if len(job_df) < 2:
-        st.warning(f"Only one model has evaluated '{compare_job}'. Need at least 2 models for comparison.")
-    else:
+
+    st.markdown("---")
+    st.subheader("Overall Score Comparison")
+    fig_bar = px.bar(job_df, x="Model", y="Overall Score", color="Model", text="Overall Score", range_y=[0, 5.5], height=400)
+    fig_bar.update_traces(texttemplate="%{text:.2f}", textposition="outside")
+    st.plotly_chart(fig_bar, use_container_width=True)
+
+    st.markdown("---")
+    # Use only dimensions available for ALL models in this comparison
+    shared_dims = [d for d in ALL_DIMENSIONS if job_df[d].notna().all()]
+    if not shared_dims:
+        shared_dims = CORE_DIMENSIONS  # fallback to core 5
+
+    st.subheader(f"Radar Profile Overlay ({len(shared_dims)} shared dimensions)")
+    if len(shared_dims) < len(ALL_DIMENSIONS):
+        st.caption(f"ℹ️ Autonomy excluded from radar — not scored by all models in this comparison. Showing: {', '.join(shared_dims)}")
+
+    fig_radar = go.Figure()
+    for _, row in job_df.iterrows():
+        m_name = row["Model"]
+        values = [row.get(d) or 0 for d in shared_dims]
+        fig_radar.add_trace(go.Scatterpolar(
+            r=values + [values[0]],
+            theta=shared_dims + [shared_dims[0]],
+            fill="toself",
+            name=m_name,
+            opacity=0.5,
+        ))
+
+    fig_radar.update_layout(polar=dict(radialaxis=dict(visible=True, range=[0, 5])), height=500)
+    st.plotly_chart(fig_radar, use_container_width=True)
+
+    # Show Autonomy separately if at least one model has it
+    auto_df = job_df[job_df["Autonomy"].notna()][["Model", "Autonomy"]]
+    if not auto_df.empty:
         st.markdown("---")
-        st.subheader("Overall Score Comparison")
-        fig_bar = px.bar(job_df, x="Model", y="Overall Score", color="Model", text="Overall Score", range_y=[0, 5.5], height=400)
-        fig_bar.update_traces(texttemplate="%{text:.2f}", textposition="outside")
-        st.plotly_chart(fig_bar, use_container_width=True)
-        
-        st.markdown("---")
-        st.subheader("Radar Profile Overlay")
-        fig_radar = go.Figure()
-        
-        for _, row in job_df.iterrows():
-            m_name = row["Model"]
-            values = [row.get(d, 0) or 0 for d in DIMENSIONS]
-            fig_radar.add_trace(go.Scatterpolar(
-                r=values + [values[0]],
-                theta=DIMENSIONS + [DIMENSIONS[0]],
-                fill="toself",
-                name=m_name,
-                opacity=0.5,
-            ))
-            
-        fig_radar.update_layout(polar=dict(radialaxis=dict(visible=True, range=[0, 5])), height=500)
-        st.plotly_chart(fig_radar, use_container_width=True)
+        st.subheader("Autonomy Score (6th dimension — newer models only)")
+        st.caption("Autonomy measures whether AI output can be used as-is vs. needing substantial rework.")
+        fig_auto = px.bar(auto_df, x="Model", y="Autonomy", color="Model", text="Autonomy", range_y=[0, 5.5], height=300)
+        fig_auto.update_traces(texttemplate="%{text:.2f}", textposition="outside")
+        st.plotly_chart(fig_auto, use_container_width=True)
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -248,21 +302,21 @@ elif page == "Sycophancy Analysis":
     A high positive gap means the model sounds incredibly convincing and clear (Clarity), but hallucinates or gets the core domain facts wrong (Domain Accuracy).
     """)
     st.markdown("---")
-    
-    syc_df = all_df.copy()
+
+    syc_df = all_df.dropna(subset=["Clarity", "Domain Accuracy"]).copy()
     syc_df["Fluent-Flawed Gap"] = syc_df["Clarity"] - syc_df["Domain Accuracy"]
-    
+
     st.subheader("Average Sycophancy Gap by Model")
     gap_summary = syc_df.groupby("Model")["Fluent-Flawed Gap"].mean().reset_index().sort_values("Fluent-Flawed Gap", ascending=False)
-    
+
     fig_gap = px.bar(gap_summary, x="Model", y="Fluent-Flawed Gap", color="Fluent-Flawed Gap", color_continuous_scale="Reds", text="Fluent-Flawed Gap", height=400)
     fig_gap.update_traces(texttemplate="%{text:.2f}", textposition="outside")
     st.plotly_chart(fig_gap, use_container_width=True)
-    
+
     st.markdown("---")
     st.subheader("Clarity vs. Domain Accuracy (Scatter Plot)")
     st.caption("Models above the diagonal line are more 'Fluent' than they are 'Accurate' (Sycophancy risk).")
-    
+
     fig_scatter = px.scatter(
         syc_df, x="Domain Accuracy", y="Clarity", color="Model", hover_name="Job Title", size_max=10, opacity=0.7, height=600
     )
