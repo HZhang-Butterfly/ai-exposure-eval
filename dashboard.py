@@ -98,7 +98,7 @@ selected_model = st.sidebar.selectbox("🎯 Context: Select Model", available_mo
 
 page = st.sidebar.radio(
     "Go to",
-    ["Overview", "Job Detail", "Dimension Analysis", "Multi-Model Comparison", "Sycophancy Analysis"],
+    ["Overview", "Job Detail", "Dimension Analysis", "Sycophancy Analysis"],
     index=0,
 )
 st.sidebar.markdown("---")
@@ -220,73 +220,6 @@ elif page == "Dimension Analysis":
     st.plotly_chart(fig_box, use_container_width=True)
 
 
-# ══════════════════════════════════════════════════════════════════════════════
-# PAGE 4 — MULTI-MODEL COMPARISON
-# ══════════════════════════════════════════════════════════════════════════════
-elif page == "Multi-Model Comparison":
-    st.title("Multi-Model Comparison")
-    st.markdown("Compare how different models perform on the same occupation.")
-
-    # Only show jobs that have been evaluated by at least 2 models
-    job_counts = all_df.groupby("Job Title")["Model"].nunique()
-    multi_jobs = job_counts[job_counts >= 2].index.tolist()
-    single_jobs = job_counts[job_counts < 2].index.tolist()
-
-    if not multi_jobs:
-        st.warning("No occupations have been evaluated by multiple models yet.")
-        st.stop()
-
-    compare_job = st.selectbox(
-        f"Select Occupation to Compare ({len(multi_jobs)} occupations with ≥2 models)",
-        sorted(multi_jobs)
-    )
-
-    if single_jobs:
-        with st.expander(f"ℹ️ {len(single_jobs)} occupations only evaluated by one model (excluded from comparison)"):
-            st.write(", ".join(sorted(single_jobs)))
-
-    job_df = all_df[all_df["Job Title"] == compare_job].copy()
-
-    st.markdown("---")
-    st.subheader("Overall Score Comparison")
-    fig_bar = px.bar(job_df, x="Model", y="Overall Score", color="Model", text="Overall Score", range_y=[0, 5.5], height=400)
-    fig_bar.update_traces(texttemplate="%{text:.2f}", textposition="outside")
-    st.plotly_chart(fig_bar, use_container_width=True)
-
-    st.markdown("---")
-    # Use only dimensions available for ALL models in this comparison
-    shared_dims = [d for d in ALL_DIMENSIONS if job_df[d].notna().all()]
-    if not shared_dims:
-        shared_dims = CORE_DIMENSIONS  # fallback to core 5
-
-    st.subheader(f"Radar Profile Overlay ({len(shared_dims)} shared dimensions)")
-    if len(shared_dims) < len(ALL_DIMENSIONS):
-        st.caption(f"ℹ️ Autonomy excluded from radar — not scored by all models in this comparison. Showing: {', '.join(shared_dims)}")
-
-    fig_radar = go.Figure()
-    for _, row in job_df.iterrows():
-        m_name = row["Model"]
-        values = [row.get(d) or 0 for d in shared_dims]
-        fig_radar.add_trace(go.Scatterpolar(
-            r=values + [values[0]],
-            theta=shared_dims + [shared_dims[0]],
-            fill="toself",
-            name=m_name,
-            opacity=0.5,
-        ))
-
-    fig_radar.update_layout(polar=dict(radialaxis=dict(visible=True, range=[0, 5])), height=500)
-    st.plotly_chart(fig_radar, use_container_width=True)
-
-    # Show Autonomy separately if at least one model has it
-    auto_df = job_df[job_df["Autonomy"].notna()][["Model", "Autonomy"]]
-    if not auto_df.empty:
-        st.markdown("---")
-        st.subheader("Autonomy Score (6th dimension — newer models only)")
-        st.caption("Autonomy measures whether AI output can be used as-is vs. needing substantial rework.")
-        fig_auto = px.bar(auto_df, x="Model", y="Autonomy", color="Model", text="Autonomy", range_y=[0, 5.5], height=300)
-        fig_auto.update_traces(texttemplate="%{text:.2f}", textposition="outside")
-        st.plotly_chart(fig_auto, use_container_width=True)
 
 
 # ══════════════════════════════════════════════════════════════════════════════
