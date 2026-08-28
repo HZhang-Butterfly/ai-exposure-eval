@@ -98,7 +98,7 @@ selected_model = st.sidebar.selectbox("🎯 Context: Select Model", available_mo
 
 page = st.sidebar.radio(
     "Go to",
-    ["Overview", "Job Detail", "Dimension Analysis", "Sycophancy Analysis"],
+    ["Overview", "Job Detail", "Dimension Analysis", "Autonomy Analysis", "Sycophancy Analysis"],
     index=0,
 )
 st.sidebar.markdown("---")
@@ -220,6 +220,80 @@ elif page == "Dimension Analysis":
     st.plotly_chart(fig_box, use_container_width=True)
 
 
+
+# ══════════════════════════════════════════════════════════════════════════════
+# PAGE 4 — AUTONOMY ANALYSIS
+# ══════════════════════════════════════════════════════════════════════════════
+elif page == "Autonomy Analysis":
+    st.title("🤖 Autonomy Analysis")
+    st.markdown("""
+    **Autonomy** is a 6th evaluation dimension introduced to go beyond task quality and ask:
+    *Can an AI's output be used as-is, or does it still require significant human rework?*
+
+    This dimension bridges the gap between Anthropic's concepts of **automation** (AI replaces the work)
+    vs. **augmentation** (AI assists the work). A high Autonomy score means the output is deployment-ready;
+    a low score means it still requires expert review or heavy editing.
+
+    > ⚠️ **Note:** Autonomy was introduced in the 6-dimension rubric and is only scored for models
+    > evaluated under the updated pipeline (e.g., Qwen 1.5B v2, Gemma 3 4B). The base Qwen 35B
+    > run uses the original 5-dimension rubric and does not include this dimension.
+    """)
+    st.markdown("---")
+
+    # Filter to only models that have Autonomy data
+    auto_df = all_df[all_df["Autonomy"].notna()].copy()
+
+    if auto_df.empty:
+        st.warning("""
+        No Autonomy data is available in the currently deployed results.
+
+        Autonomy scores require the 6-dimension rubric (introduced in newer pipeline runs).
+        The base deployment only includes the Qwen 35B run which uses the 5-dimension rubric.
+        """)
+        st.info("To see Autonomy data, re-run the pipeline with `results_1.5b_v2` or `results_gemma3_4b` committed to the repository.")
+    else:
+        auto_models = auto_df["Model"].unique().tolist()
+        st.success(f"Autonomy data available for: **{', '.join(auto_models)}**")
+        st.markdown("---")
+
+        col1, col2 = st.columns(2)
+        with col1:
+            st.subheader("Average Autonomy Score by Model")
+            avg_auto = auto_df.groupby("Model")["Autonomy"].mean().reset_index().sort_values("Autonomy", ascending=False)
+            fig_avg = px.bar(avg_auto, x="Model", y="Autonomy", color="Model", text="Autonomy",
+                             range_y=[0, 5.5], height=380)
+            fig_avg.update_traces(texttemplate="%{text:.2f}", textposition="outside")
+            fig_avg.update_layout(coloraxis_showscale=False, showlegend=False)
+            st.plotly_chart(fig_avg, use_container_width=True)
+
+        with col2:
+            st.subheader("Autonomy Score Distribution (Box Plot)")
+            fig_box_a = px.box(auto_df, x="Model", y="Autonomy", color="Model",
+                               points="all", range_y=[0, 5.5], height=380)
+            fig_box_a.update_layout(showlegend=False)
+            st.plotly_chart(fig_box_a, use_container_width=True)
+
+        st.markdown("---")
+        st.subheader("Autonomy vs. Overall Exposure Score")
+        st.caption("Does a high exposure score always mean a high autonomy? High exposure + low autonomy = AI can do the task but still needs human oversight.")
+        fig_scatter_a = px.scatter(
+            auto_df, x="Overall Score", y="Autonomy", color="Model",
+            hover_name="Job Title", opacity=0.7, height=500,
+            trendline="ols"
+        )
+        fig_scatter_a.update_layout(xaxis_title="Overall Exposure Score", yaxis_title="Autonomy Score")
+        st.plotly_chart(fig_scatter_a, use_container_width=True)
+
+        st.markdown("---")
+        st.subheader("Top 20 Occupations by Autonomy Score")
+        top_auto = auto_df.sort_values("Autonomy", ascending=False).head(20)
+        fig_top = px.bar(
+            top_auto, x="Autonomy", y="Job Title", orientation="h", color="Model",
+            range_x=[0, 5.5], text="Autonomy", height=580
+        )
+        fig_top.update_traces(texttemplate="%{text:.2f}", textposition="outside")
+        fig_top.update_layout(yaxis={"categoryorder": "total ascending"})
+        st.plotly_chart(fig_top, use_container_width=True)
 
 
 # ══════════════════════════════════════════════════════════════════════════════
