@@ -110,8 +110,8 @@ model_dims = get_available_dims(model_df)
 
 st.sidebar.metric(f"Jobs Evaluated ({selected_model})", len(model_df))
 st.sidebar.metric(f"Avg Exposure ({selected_model})", f"{model_df['Overall Score'].mean():.2f} / 5")
-if "Autonomy" not in model_dims:
-    st.sidebar.info("ℹ️ Autonomy not scored for this model (5-dim rubric).")
+
+
 
 # ══════════════════════════════════════════════════════════════════════════════
 # PAGE 1 — OVERVIEW
