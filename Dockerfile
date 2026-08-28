@@ -2,15 +2,25 @@ FROM python:3.9-slim
 
 WORKDIR /app
 
-# Install dependencies
+# Install dependencies first (layer-cached separately from source code)
 COPY requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
 
-# Copy all files
+# Copy source
 COPY . .
 
-# Hugging Face Spaces Docker environments require exposing port 7860
-EXPOSE 7860
+# Default port — override with PORT env var or docker-compose
+ARG PORT=7860
+ENV PORT=${PORT}
 
-# Run Streamlit on port 7860
-CMD ["streamlit", "run", "dashboard.py", "--server.port", "7860", "--server.address", "0.0.0.0"]
+EXPOSE ${PORT}
+
+HEALTHCHECK --interval=30s --timeout=10s --start-period=15s --retries=3 \
+  CMD curl -f http://localhost:${PORT}/_stcore/health || exit 1
+
+# Run Streamlit — results dirs are expected to be mounted at runtime
+CMD streamlit run dashboard.py \
+    --server.port=${PORT} \
+    --server.address=0.0.0.0 \
+    --server.headless=true \
+    --browser.gatherUsageStats=false

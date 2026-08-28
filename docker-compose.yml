@@ -1,0 +1,27 @@
+version: "3.9"
+
+services:
+  dashboard:
+    build:
+      context: .
+      args:
+        PORT: ${PORT:-7860}
+    image: ai-exposure-dashboard:latest
+    container_name: ai-exposure-dashboard
+    ports:
+      - "${PORT:-7860}:${PORT:-7860}"
+    volumes:
+      # Mount result directories at runtime so the image stays lightweight.
+      # Add or remove lines below depending on which model runs you have.
+      - ./results:/app/results:ro
+      - ./results_gemma3_4b:/app/results_gemma3_4b:ro
+      - ./results_1.5b_v2:/app/results_1.5b_v2:ro
+    environment:
+      - PORT=${PORT:-7860}
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:${PORT:-7860}/_stcore/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 15s
